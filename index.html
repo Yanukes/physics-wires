@@ -1,0 +1,1864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Wire Canvas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  :root {
+    --bg-page: #f1ede3;
+    --bg-canvas: #faf8f3;
+    --ink: #0f1419;
+    --muted: #6b6960;
+    --muted-2: #9b988e;
+    --accent: #0066ff;
+    --accent-glow: rgba(0,102,255,.10);
+    --card: #ffffff;
+    --card-2: #f6f3eb;
+    --code-fg: #4a4842;
+    --border: rgba(15,20,25,.08);
+    --border-2: rgba(15,20,25,.12);
+    --dot: rgba(15,20,25,.16);
+    --vignette: rgba(241,237,227,.55);
+    --wire: #0f1419;
+    --pill-bg: rgba(250,248,243,.85);
+    --kbd-bg: #f1ede3;
+    --crumb-hover: rgba(15,20,25,.06);
+    --shadow-card: 0 1px 0 rgba(15,20,25,.04), 0 8px 22px rgba(15,20,25,.07);
+    --shadow-toolbar: 0 1px 0 rgba(15,20,25,.04), 0 6px 14px rgba(15,20,25,.05);
+    --shadow-port: 0 2px 6px rgba(15,20,25,.18);
+    --status-dot: #3aa86b;
+  }
+  body[data-theme="dark"] {
+    --bg-page: #0a0c0f;
+    --bg-canvas: #11151a;
+    --ink: #ece7d5;
+    --muted: #8b8779;
+    --muted-2: #5a5851;
+    --accent: #5aa3ff;
+    --accent-glow: rgba(90,163,255,.18);
+    --card: #181d23;
+    --card-2: #0f1318;
+    --code-fg: #b5b0a0;
+    --border: rgba(255,255,255,.06);
+    --border-2: rgba(255,255,255,.10);
+    --dot: rgba(255,255,255,.07);
+    --vignette: rgba(10,12,15,.60);
+    --wire: #ece7d5;
+    --pill-bg: rgba(17,21,26,.85);
+    --kbd-bg: #232830;
+    --crumb-hover: rgba(255,255,255,.06);
+    --shadow-card: 0 1px 0 rgba(0,0,0,.4), 0 12px 28px rgba(0,0,0,.45);
+    --shadow-toolbar: 0 1px 0 rgba(0,0,0,.3), 0 6px 14px rgba(0,0,0,.35);
+    --shadow-port: 0 2px 6px rgba(0,0,0,.5);
+    --status-dot: #5acf8f;
+  }
+  body {
+    font-family: 'Manrope', system-ui, sans-serif;
+    background: var(--bg-page);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    transition: background .25s ease, color .25s ease;
+  }
+  .app {
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    padding: 18px;
+    gap: 12px;
+  }
+  .breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .breadcrumb a { color: inherit; text-decoration: none; padding: 3px 8px; border-radius: 6px; transition: background .15s; }
+  .breadcrumb a:hover { background: var(--crumb-hover); }
+  .breadcrumb .sep { opacity: .4; }
+  .breadcrumb .here { color: var(--ink); }
+  .frame {
+    flex: 1;
+    border: 1px solid var(--border-2);
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--bg-canvas);
+    position: relative;
+    transition: background .25s ease, border-color .25s ease;
+  }
+  #canvas-root { width: 100%; height: 100%; position: relative; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="breadcrumb">
+    <a href="#">Home</a>
+    <span class="sep">/</span>
+    <a href="#">Experiments</a>
+    <span class="sep">/</span>
+    <span class="here">Wire Canvas</span>
+  </div>
+  <div class="frame">
+    <div id="canvas-root"></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useRef, useLayoutEffect, useCallback, useContext, createContext } = React;
+
+/* ------------------------------- theme ------------------------------ */
+const LIGHT = {
+  name: 'light',
+  ink: '#0f1419', inkSoft: '#4a4842', accent: '#0066ff',
+  accentGlow: 'rgba(0,102,255,.10)',
+  card: '#ffffff', card2: '#f6f3eb', codeFg: '#4a4842',
+  muted: '#6b6960', muted2: '#9b988e', chip: '#f1ede3',
+  border: 'rgba(15,20,25,.08)', border2: 'rgba(15,20,25,.12)', borderSubtle: 'rgba(15,20,25,.04)',
+  wire: '#0f1419', pill: 'rgba(250,248,243,.85)',
+  shadowCard: '0 1px 0 rgba(15,20,25,.04), 0 8px 22px rgba(15,20,25,.07)',
+  shadowCardSel: '0 0 0 4px rgba(0,102,255,.10), 0 10px 30px rgba(15,20,25,.10)',
+  shadowToolbar: '0 1px 0 rgba(15,20,25,.04), 0 6px 14px rgba(15,20,25,.05)',
+  shadowMenu: '0 12px 30px rgba(15,20,25,.10)',
+  shadowPort: '0 2px 6px rgba(15,20,25,.18)',
+  status: '#3aa86b', dot: 'rgba(15,20,25,.16)',
+  vignette: 'rgba(241,237,227,.55)',
+  trashHover: '#fbeaea', trashHoverFg: '#c64545',
+  scrim: '#ffffff',           // used inside accent badge (e.g. x stroke)
+  invInk: '#ffffff',          // text on solid ink button
+  kbdActiveBg: 'rgba(255,255,255,.15)', kbdActiveFg: 'rgba(255,255,255,.85)',
+  hk: 'rgba(255,255,255,.7)',
+};
+const DARK = {
+  name: 'dark',
+  ink: '#ece7d5', inkSoft: '#b5b0a0', accent: '#5aa3ff',
+  accentGlow: 'rgba(90,163,255,.18)',
+  card: '#181d23', card2: '#0f1318', codeFg: '#b5b0a0',
+  muted: '#8b8779', muted2: '#5a5851', chip: '#232830',
+  border: 'rgba(255,255,255,.06)', border2: 'rgba(255,255,255,.10)', borderSubtle: 'rgba(255,255,255,.04)',
+  wire: '#ece7d5', pill: 'rgba(17,21,26,.85)',
+  shadowCard: '0 1px 0 rgba(0,0,0,.4), 0 12px 28px rgba(0,0,0,.45)',
+  shadowCardSel: '0 0 0 4px rgba(90,163,255,.20), 0 14px 32px rgba(0,0,0,.55)',
+  shadowToolbar: '0 1px 0 rgba(0,0,0,.3), 0 6px 14px rgba(0,0,0,.35)',
+  shadowMenu: '0 16px 40px rgba(0,0,0,.55)',
+  shadowPort: '0 2px 8px rgba(0,0,0,.55)',
+  status: '#5acf8f', dot: 'rgba(255,255,255,.07)',
+  vignette: 'rgba(10,12,15,.60)',
+  trashHover: 'rgba(255,107,107,.14)', trashHoverFg: '#ff7676',
+  scrim: '#0a0c0f',
+  invInk: '#0a0c0f',
+  kbdActiveBg: 'rgba(10,12,15,.20)', kbdActiveFg: 'rgba(10,12,15,.8)',
+  hk: 'rgba(255,255,255,.04)',
+};
+const ThemeCtx = createContext(DARK);
+const useTheme = () => useContext(ThemeCtx);
+
+/* ------------------------------- icons ------------------------------- */
+const Icon = ({ d, size = 14, stroke = 'currentColor', fill = 'none' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill={fill} stroke={stroke}
+    strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
+);
+const IClock = (p) => <Icon {...p} d={<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>} />;
+const ICode = (p) => <Icon {...p} d={<><path d="m17 16 4-4-4-4" /><path d="m7 8-4 4 4 4" /><path d="m14 4-4 16" /></>} />;
+const IFunc = (p) => <Icon {...p} d={<><path d="M4 7c4-4 4 10 8 10s4-14 8-10" /></>} />;
+const IFilter = (p) => <Icon {...p} d={<><path d="M3 5h18l-7 9v6l-4-2v-4z" /></>} />;
+const ISend = (p) => <Icon {...p} d={<><path d="m3 11 18-8-8 18-2-8z" /></>} />;
+const ISun = (p) => <Icon {...p} d={<><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" /></>} />;
+const IMoon = (p) => <Icon {...p} d={<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />} />;
+const IMinus = (p) => <Icon {...p} d={<path d="M5 12h14" />} />;
+const IMaximize = (p) => <Icon {...p} d={<><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" /></>} />;
+const IUndo = (p) => <Icon {...p} d={<><path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-4" /></>} />;
+const IRedo = (p) => <Icon {...p} d={<><path d="m15 14 5-5-5-5" /><path d="M20 9H9a5 5 0 0 0 0 10h4" /></>} />;
+const ICopy = (p) => <Icon {...p} d={<><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>} />;
+const IX = (p) => <Icon {...p} d={<><path d="M18 6 6 18M6 6l12 12" /></>} />;
+
+/* Scissors: animated open→closed. progress 0=open, 1=closed.
+   Blades pivot at center; finger holes on the left, blade tips on the right. */
+function ScissorsSVG({ color = 'currentColor', progress = 0, size = 22 }) {
+  const ang = (1 - progress) * 18; // degrees of opening
+  return (
+    <g stroke={color} fill="none" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <g transform={`rotate(${-ang})`}>
+        <circle cx="-7" cy="0" r="2.4" fill={color} fillOpacity="0.12" />
+        <path d="M-5 0 L10 0" />
+      </g>
+      <g transform={`rotate(${ang})`}>
+        <circle cx="-7" cy="0" r="2.4" fill={color} fillOpacity="0.12" />
+        <path d="M-5 0 L10 0" />
+      </g>
+      <circle cx="0" cy="0" r="0.9" fill={color} />
+    </g>
+  );
+}
+const IDb = (p) => <Icon {...p} d={<><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" /></>} />;
+const ITrash = (p) => <Icon {...p} d={<><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M10 11v6M14 11v6" /></>} />;
+const IPlus = (p) => <Icon {...p} d={<><path d="M5 12h14M12 5v14" /></>} />;
+
+/* --------------------------- node definitions ----------------------- */
+const NODE_TYPES = {
+  trigger:   { label: 'Trigger',   Icon: IClock,  inputs: 0, outputs: 1, body: 'Every 5 minutes' },
+  http:      { label: 'HTTP',      Icon: ICode,   inputs: 1, outputs: 1, body: 'GET /api/users' },
+  transform: { label: 'Transform', Icon: IFunc,   inputs: 1, outputs: 1, body: 'parse JSON' },
+  filter:    { label: 'Filter',    Icon: IFilter, inputs: 1, outputs: 2, body: 'status == 200', outLabels: ['pass', 'fail'] },
+  db:        { label: 'Database',  Icon: IDb,     inputs: 1, outputs: 1, body: 'INSERT events' },
+  send:      { label: 'Notify',    Icon: ISend,   inputs: 1, outputs: 0, body: '#alerts on Slack' },
+};
+
+const NODE_W = 220;
+const ROW_H = 28;
+const HEADER_H = 44;
+const BODY_H = 36;
+const PAD_Y = 12;
+
+function nodeHeight(t) {
+  const rows = Math.max(t.inputs, t.outputs, 1);
+  return HEADER_H + BODY_H + Math.max(0, rows - 1) * ROW_H;
+}
+
+function portPos(node, side, idx) {
+  const t = NODE_TYPES[node.type];
+  const h = nodeHeight(t);
+  const count = side === 'in' ? t.inputs : t.outputs;
+  // distribute ports starting just below header
+  const top = HEADER_H + (BODY_H - 8);
+  const slotH = ROW_H;
+  let y;
+  if (count === 1) y = h / 2;
+  else y = top + idx * slotH + slotH / 2 - ROW_H / 2 + 6;
+  // simpler: center single, distribute multi
+  if (count > 1) {
+    const start = HEADER_H + 8;
+    const usable = h - HEADER_H - 16;
+    y = start + (usable / (count)) * (idx + 0.5);
+  }
+  const x = side === 'in' ? 0 : NODE_W;
+  return { x: node.x + x, y: node.y + y, localY: y };
+}
+
+/* ------------------------- physics (verlet rope) ------------------- */
+const ROPE_SEGMENTS = 18;
+const GRAVITY = 1100;
+const DAMPING = 0.94;
+const REST_EPS = 0.06;
+
+function initRope(p0, p1) {
+  const parts = [];
+  for (let i = 0; i < ROPE_SEGMENTS; i++) {
+    const t = i / (ROPE_SEGMENTS - 1);
+    const x = p0.x + (p1.x - p0.x) * t;
+    const y = p0.y + (p1.y - p0.y) * t + Math.sin(t * Math.PI) * 28;
+    parts.push({ x, y, px: x, py: y });
+  }
+  const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+  const segLen = Math.max(18, (dist / (ROPE_SEGMENTS - 1)) * 1.18);
+  return { parts, segLen };
+}
+
+function stepRope(rope, p0, p1, dt) {
+  const { parts, segLen } = rope;
+  // verlet
+  for (let i = 1; i < parts.length - 1; i++) {
+    const p = parts[i];
+    let vx = (p.x - p.px) * DAMPING;
+    let vy = (p.y - p.py) * DAMPING;
+    // snap to rest if motion is below threshold (kills jitter)
+    if (Math.abs(vx) < REST_EPS) vx = 0;
+    if (Math.abs(vy) < REST_EPS) vy = 0;
+    p.px = p.x; p.py = p.y;
+    p.x += vx;
+    p.y += vy + GRAVITY * dt * dt;
+  }
+  parts[0].x = p0.x; parts[0].y = p0.y; parts[0].px = p0.x; parts[0].py = p0.y;
+  const last = parts.length - 1;
+  parts[last].x = p1.x; parts[last].y = p1.y; parts[last].px = p1.x; parts[last].py = p1.y;
+  // relaxation
+  for (let iter = 0; iter < 8; iter++) {
+    for (let i = 0; i < parts.length - 1; i++) {
+      const a = parts[i], b = parts[i + 1];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.hypot(dx, dy) || 0.0001;
+      const diff = (d - segLen) / d * 0.5;
+      const ox = dx * diff, oy = dy * diff;
+      if (i !== 0) { a.x += ox; a.y += oy; }
+      if (i !== last - 1) { b.x -= ox; b.y -= oy; }
+    }
+    parts[0].x = p0.x; parts[0].y = p0.y;
+    parts[last].x = p1.x; parts[last].y = p1.y;
+  }
+}
+
+function ropePath(parts) {
+  if (!parts.length) return '';
+  let d = `M ${parts[0].x.toFixed(1)} ${parts[0].y.toFixed(1)}`;
+  for (let i = 1; i < parts.length - 1; i++) {
+    const c = parts[i];
+    const n = parts[i + 1];
+    const mx = (c.x + n.x) / 2;
+    const my = (c.y + n.y) / 2;
+    d += ` Q ${c.x.toFixed(1)} ${c.y.toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`;
+  }
+  const lp = parts[parts.length - 1];
+  d += ` L ${lp.x.toFixed(1)} ${lp.y.toFixed(1)}`;
+  return d;
+}
+
+// step ghost rope: optional pinned end (hanging phase), else both ends free
+function stepGhostRope(g, dt) {
+  const { parts, segLen } = g;
+  const pinStart = g.phase === 'hanging' && g.anchorAt === 'start' && g.pin;
+  const pinEnd   = g.phase === 'hanging' && g.anchorAt === 'end'   && g.pin;
+  for (let i = 0; i < parts.length; i++) {
+    if (i === 0 && pinStart) continue;
+    if (i === parts.length - 1 && pinEnd) continue;
+    const p = parts[i];
+    let vx = (p.x - p.px) * DAMPING;
+    let vy = (p.y - p.py) * DAMPING;
+    if (Math.abs(vx) < REST_EPS) vx = 0;
+    if (Math.abs(vy) < REST_EPS) vy = 0;
+    p.px = p.x; p.py = p.y;
+    p.x += vx;
+    p.y += vy + GRAVITY * dt * dt * 1.35;
+  }
+  if (pinStart) { const a = parts[0]; a.x = g.pin.x; a.y = g.pin.y; a.px = a.x; a.py = a.y; }
+  if (pinEnd)   { const a = parts[parts.length - 1]; a.x = g.pin.x; a.y = g.pin.y; a.px = a.x; a.py = a.y; }
+  for (let iter = 0; iter < 5; iter++) {
+    for (let i = 0; i < parts.length - 1; i++) {
+      const a = parts[i], b = parts[i + 1];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.hypot(dx, dy) || 0.0001;
+      const diff = (d - segLen) / d * 0.5;
+      const ox = dx * diff, oy = dy * diff;
+      if (!(i === 0 && pinStart))                 { a.x += ox; a.y += oy; }
+      if (!(i + 1 === parts.length - 1 && pinEnd)) { b.x -= ox; b.y -= oy; }
+    }
+    if (pinStart) { parts[0].x = g.pin.x; parts[0].y = g.pin.y; }
+    if (pinEnd)   { const lp = parts[parts.length - 1]; lp.x = g.pin.x; lp.y = g.pin.y; }
+  }
+}
+
+/* ------------------------------- App -------------------------------- */
+let UID = 100;
+const uid = () => ++UID;
+
+const INITIAL_NODES = [
+  { id: 1, type: 'trigger',   x: 40,  y: 70  },
+  { id: 2, type: 'http',      x: 320, y: 100 },
+  { id: 3, type: 'transform', x: 600, y: 70  },
+  { id: 4, type: 'db',        x: 40,  y: 360 },
+  { id: 5, type: 'filter',    x: 320, y: 320 },
+  { id: 6, type: 'send',      x: 600, y: 380 },
+];
+const INITIAL_WIRES = [
+  { id: 'w1', from: { node: 1, port: 0 }, to: { node: 2, port: 0 } },
+  { id: 'w2', from: { node: 2, port: 0 }, to: { node: 3, port: 0 } },
+  { id: 'w3', from: { node: 3, port: 0 }, to: { node: 5, port: 0 } },
+  { id: 'w4', from: { node: 5, port: 0 }, to: { node: 6, port: 0 } },
+  { id: 'w5', from: { node: 5, port: 1 }, to: { node: 4, port: 0 } },
+];
+
+function App() {
+  const [dark, setDark] = useState(true);
+  const c = dark ? DARK : LIGHT;
+  useEffect(() => {
+    document.body.setAttribute('data-theme', dark ? 'dark' : 'light');
+  }, [dark]);
+
+  const [nodes, setNodes] = useState(INITIAL_NODES);
+  const [view, setView] = useState({ x: 0, y: 0, zoom: 1 });
+  const viewRef = useRef(view);
+  useEffect(() => { viewRef.current = view; }, [view]);
+  const [spaceDown, setSpaceDown] = useState(false);
+  const [wires, setWires] = useState(INITIAL_WIRES);
+  const [tick, setTick] = useState(0);
+  const [selected, setSelected] = useState(null);
+  const [hoverWire, setHoverWire] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [magnetPort, setMagnetPort] = useState(null); // {nodeId, portIdx} when draft wire is magnet-locking
+  const [bouncing, setBouncing] = useState({});       // {nodeId: timestamp} for drop bounce
+  const [inspectorId, setInspectorId] = useState(null); // node id open in inspector (separate from selection)
+  const [cuttingWires, setCuttingWires] = useState({}); // wireId -> startTime; staged cut in progress
+
+  // mirror state into refs so callbacks can read fresh values
+  const nodesRef = useRef(nodes); useEffect(() => { nodesRef.current = nodes; }, [nodes]);
+  const wiresRef = useRef(wires); useEffect(() => { wiresRef.current = wires; }, [wires]);
+
+  const ropesRef = useRef(new Map()); // wireId -> { parts, segLen }
+  const ghostsRef = useRef([]);       // { id, parts, segLen, ttl, age, anchorEnd: 'in'|'out', anchor }
+  const burstsRef = useRef([]);       // { id, x, y, age, ttl, color }
+  const cutsRef = useRef([]);         // { id, x, y, angle, age, ttl } — scissor snip sprites
+  const dragRef = useRef(null);       // active drag state
+  const draftRef = useRef(null);      // in-progress wire being drawn
+  const rootRef = useRef(null);
+
+  /* --- history (undo/redo) --- */
+  const historyRef = useRef({ past: [], future: [], lastKey: '', lastAt: 0 });
+  const HISTORY_LIMIT = 60;
+  const commit = useCallback((dedupKey) => {
+    const h = historyRef.current;
+    const now = Date.now();
+    if (dedupKey && dedupKey === h.lastKey && now - h.lastAt < 600) {
+      h.lastAt = now; return;
+    }
+    h.lastKey = dedupKey || ''; h.lastAt = now;
+    const snap = {
+      nodes: JSON.parse(JSON.stringify(nodesRef.current)),
+      wires: JSON.parse(JSON.stringify(wiresRef.current)),
+    };
+    h.past.push(snap);
+    if (h.past.length > HISTORY_LIMIT) h.past.shift();
+    h.future = [];
+  }, []);
+  const undo = useCallback(() => {
+    const h = historyRef.current;
+    if (!h.past.length) return;
+    const cur = { nodes: nodesRef.current, wires: wiresRef.current };
+    h.future.push(JSON.parse(JSON.stringify(cur)));
+    const prev = h.past.pop();
+    setNodes(prev.nodes); setWires(prev.wires);
+    setSelected(null);
+    h.lastKey = ''; h.lastAt = 0;
+  }, []);
+  const redo = useCallback(() => {
+    const h = historyRef.current;
+    if (!h.future.length) return;
+    const cur = { nodes: nodesRef.current, wires: wiresRef.current };
+    h.past.push(JSON.parse(JSON.stringify(cur)));
+    const next = h.future.pop();
+    setNodes(next.nodes); setWires(next.wires);
+    setSelected(null);
+    h.lastKey = ''; h.lastAt = 0;
+  }, []);
+
+  // node display getters (name / body overridable per-node)
+  const getName = (n) => n.name ?? NODE_TYPES[n.type].label;
+  const getBody = (n) => n.body ?? NODE_TYPES[n.type].body;
+  const updateNode = (id, patch, dedupKey) => {
+    commit(dedupKey || `update:${id}:${Object.keys(patch).join(',')}`);
+    setNodes(ns => ns.map(n => n.id === id ? { ...n, ...patch } : n));
+  };
+
+  const nodeMap = new Map(nodes.map(n => [n.id, n]));
+
+  /* --- init or refresh ropes when wires change --- */
+  useEffect(() => {
+    const next = new Map();
+    for (const w of wires) {
+      const from = nodeMap.get(w.from.node);
+      const to = nodeMap.get(w.to.node);
+      if (!from || !to) continue;
+      const p0 = portPos(from, 'out', w.from.port);
+      const p1 = portPos(to, 'in', w.to.port);
+      if (ropesRef.current.has(w.id)) {
+        next.set(w.id, ropesRef.current.get(w.id));
+      } else {
+        next.set(w.id, initRope(p0, p1));
+      }
+    }
+    ropesRef.current = next;
+  }, [wires]);
+
+  /* --- physics loop --- */
+  useEffect(() => {
+    let raf;
+    let last = performance.now();
+    const loop = (now) => {
+      const dt = Math.min(0.033, (now - last) / 1000);
+      last = now;
+      // step every rope using current node positions
+      for (const w of wires) {
+        const rope = ropesRef.current.get(w.id);
+        if (!rope) continue;
+        const from = nodeMap.get(w.from.node);
+        const to = nodeMap.get(w.to.node);
+        if (!from || !to) continue;
+        const p0 = portPos(from, 'out', w.from.port);
+        const p1 = portPos(to, 'in', w.to.port);
+        stepRope(rope, p0, p1, dt);
+      }
+      // step ghost ropes (cut wires)
+      const liveGhosts = [];
+      for (const g of ghostsRef.current) {
+        g.age += dt * 1000;
+        if (g.age >= g.ttl) continue;
+        // hanging → falling transition
+        if (g.phase === 'hanging') {
+          if (g.age >= g.hangUntil) {
+            g.phase = 'falling';
+            g.fallStart = g.age;
+          } else if (g.anchor) {
+            const n = nodesRef.current.find(nn => nn.id === g.anchor.nodeId);
+            if (n) g.pin = portPos(n, g.anchor.side, g.anchor.port);
+            else { g.phase = 'falling'; g.fallStart = g.age; }
+          }
+        }
+        stepGhostRope(g, dt);
+        liveGhosts.push(g);
+      }
+      ghostsRef.current = liveGhosts;
+      // age bursts
+      const liveBursts = [];
+      for (const b of burstsRef.current) {
+        b.age += dt * 1000;
+        if (b.age < b.ttl) liveBursts.push(b);
+      }
+      burstsRef.current = liveBursts;
+      // age cut sprites
+      const liveCuts = [];
+      for (const k of cutsRef.current) {
+        k.age += dt * 1000;
+        if (k.age < k.ttl) liveCuts.push(k);
+      }
+      cutsRef.current = liveCuts;
+      setTick(t => (t + 1) % 1000000);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [wires, nodes]);
+
+  /* ----------------------- pointer handling ----------------------- */
+  const screenToCanvas = (e) => {
+    const r = rootRef.current.getBoundingClientRect();
+    const v = viewRef.current;
+    return {
+      x: (e.clientX - r.left - v.x) / v.zoom,
+      y: (e.clientY - r.top - v.y) / v.zoom,
+    };
+  };
+
+  const pluckWire = (wireId, wx, wy) => {
+    const rope = ropesRef.current.get(wireId);
+    if (!rope) return;
+    let best = 1, bestD = Infinity;
+    for (let i = 1; i < rope.parts.length - 1; i++) {
+      const p = rope.parts[i];
+      const d = (p.x - wx) ** 2 + (p.y - wy) ** 2;
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    const a = rope.parts[Math.max(0, best - 1)];
+    const b = rope.parts[Math.min(rope.parts.length - 1, best + 1)];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    // perpendicular (downward bias if near-horizontal)
+    let perpX = -dy / len, perpY = dx / len;
+    if (perpY < 0) { perpX = -perpX; perpY = -perpY; }
+    const impulse = 22;
+    for (let i = -3; i <= 3; i++) {
+      const idx = best + i;
+      if (idx <= 0 || idx >= rope.parts.length - 1) continue;
+      const falloff = 1 - Math.abs(i) / 4;
+      const p = rope.parts[idx];
+      p.px -= perpX * impulse * falloff;
+      p.py -= perpY * impulse * falloff;
+    }
+  };
+
+  const spawnBurst = (wx, wy, color) => {
+    burstsRef.current.push({ id: uid(), x: wx, y: wy, age: 0, ttl: 520, color });
+  };
+
+  const onNodePointerDown = (e, node) => {
+    if (e.target.closest('[data-no-drag]')) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const p = screenToCanvas(e);
+    dragRef.current = {
+      kind: 'node', id: node.id,
+      dx: p.x - node.x, dy: p.y - node.y, pointerId: e.pointerId, target: e.currentTarget,
+      startX: node.x, startY: node.y, snapshot: { nodes: nodesRef.current, wires: wiresRef.current },
+    };
+    setSelected({ kind: 'node', id: node.id });
+    setMenuOpen(false);
+  };
+
+  const onPortPointerDown = (e, node, side, idx) => {
+    e.stopPropagation();
+    if (side !== 'out') return; // wires originate from outputs
+    rootRef.current.setPointerCapture(e.pointerId);
+    const start = portPos(node, 'out', idx);
+    draftRef.current = {
+      from: { node: node.id, port: idx },
+      x: start.x, y: start.y,
+      startX: start.x, startY: start.y,
+      pointerId: e.pointerId,
+    };
+    setTick(t => t + 1);
+  };
+
+  const onRootPointerMove = (e) => {
+    const p = screenToCanvas(e);
+    if (dragRef.current?.kind === 'node') {
+      const { id, dx, dy } = dragRef.current;
+      setNodes(ns => ns.map(n => n.id === id ? { ...n, x: p.x - dx, y: p.y - dy } : n));
+    } else if (dragRef.current?.kind === 'pan') {
+      const d = dragRef.current;
+      const sx = e.clientX - d.startScreenX;
+      const sy = e.clientY - d.startScreenY;
+      setView({ ...viewRef.current, x: d.startViewX + sx, y: d.startViewY + sy });
+    } else if (draftRef.current) {
+      // magnet snap: find closest input port within range (in world coords)
+      const SNAP = 60; // world px
+      let best = null, bestD = SNAP * SNAP;
+      for (const n of nodesRef.current) {
+        const t = NODE_TYPES[n.type];
+        for (let i = 0; i < t.inputs; i++) {
+          if (n.id === draftRef.current.from.node) continue;
+          const pp = portPos(n, 'in', i);
+          const d = (pp.x - p.x) ** 2 + (pp.y - p.y) ** 2;
+          if (d < bestD) { bestD = d; best = { nodeId: n.id, portIdx: i, x: pp.x, y: pp.y }; }
+        }
+      }
+      if (best) {
+        // ease the endpoint toward the port
+        const pull = 0.55;
+        draftRef.current.x = p.x + (best.x - p.x) * pull;
+        draftRef.current.y = p.y + (best.y - p.y) * pull;
+        if (!magnetPort || magnetPort.nodeId !== best.nodeId || magnetPort.portIdx !== best.portIdx) {
+          setMagnetPort({ nodeId: best.nodeId, portIdx: best.portIdx });
+        }
+      } else {
+        draftRef.current.x = p.x;
+        draftRef.current.y = p.y;
+        if (magnetPort) setMagnetPort(null);
+      }
+      setTick(t => t + 1);
+    }
+  };
+
+  const onRootPointerUp = (e) => {
+    if (dragRef.current?.kind === 'node') {
+      try { dragRef.current.target?.releasePointerCapture?.(dragRef.current.pointerId); } catch(_) {}
+      const d = dragRef.current;
+      const cur = nodesRef.current.find(n => n.id === d.id);
+      if (cur && (cur.x !== d.startX || cur.y !== d.startY)) {
+        // committed move — push pre-drag snapshot, trigger bounce
+        historyRef.current.past.push(JSON.parse(JSON.stringify(d.snapshot)));
+        if (historyRef.current.past.length > HISTORY_LIMIT) historyRef.current.past.shift();
+        historyRef.current.future = [];
+        historyRef.current.lastKey = ''; historyRef.current.lastAt = 0;
+        triggerBounce(d.id);
+      }
+      dragRef.current = null;
+    } else if (dragRef.current?.kind === 'pan') {
+      try { dragRef.current.target?.releasePointerCapture?.(dragRef.current.pointerId); } catch(_) {}
+      dragRef.current = null;
+    }
+    if (draftRef.current) {
+      // prefer magnet target if any; else use port under pointer
+      let target = null;
+      if (magnetPort) target = magnetPort;
+      else {
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        const portEl = el?.closest?.('[data-port-in]');
+        if (portEl) {
+          target = {
+            nodeId: Number(portEl.getAttribute('data-node')),
+            portIdx: Number(portEl.getAttribute('data-port-in')),
+          };
+        }
+      }
+      if (target) {
+        const from = draftRef.current.from;
+        if (from.node !== target.nodeId) {
+          const exists = wiresRef.current.some(w =>
+            w.from.node === from.node && w.from.port === from.port &&
+            w.to.node === target.nodeId && w.to.port === target.portIdx);
+          if (!exists) {
+            commit('addWire');
+            setWires(ws => [...ws, {
+              id: 'w' + uid(), from, to: { node: target.nodeId, port: target.portIdx },
+            }]);
+            // particle burst at the landing port
+            const toNode = nodesRef.current.find(n => n.id === target.nodeId);
+            if (toNode) {
+              const pp = portPos(toNode, 'in', target.portIdx);
+              spawnBurst(pp.x, pp.y);
+            }
+          }
+        }
+      }
+      draftRef.current = null;
+      setMagnetPort(null);
+      setTick(t => t + 1);
+    }
+  };
+
+  const triggerBounce = (id) => {
+    setBouncing(prev => ({ ...prev, [id]: performance.now() }));
+    setTimeout(() => {
+      setBouncing(prev => { const n = { ...prev }; delete n[id]; return n; });
+    }, 320);
+  };
+
+  const onRootPointerDown = (e) => {
+    const onBg = e.target === e.currentTarget || e.target.tagName === 'svg' || e.target.closest('[data-bg]');
+    const middle = e.button === 1;
+    if (onBg || middle || spaceDown) {
+      // start pan
+      if (!middle && !spaceDown) {
+        setSelected(null);
+        setMenuOpen(false);
+      }
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch(_) {}
+      dragRef.current = {
+        kind: 'pan',
+        startScreenX: e.clientX, startScreenY: e.clientY,
+        startViewX: viewRef.current.x, startViewY: viewRef.current.y,
+        pointerId: e.pointerId, target: e.currentTarget,
+      };
+      e.preventDefault();
+    }
+  };
+
+  /* ----------------------- wheel: pan + zoom ----------------------- */
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const onWheel = (e) => {
+      e.preventDefault();
+      const r = root.getBoundingClientRect();
+      const sx = e.clientX - r.left;
+      const sy = e.clientY - r.top;
+      // scroll = zoom (no modifier needed). Trackpad pinch arrives with ctrlKey too — both paths zoom.
+      const v = viewRef.current;
+      const factor = Math.exp(-e.deltaY * 0.0025);
+      const newZoom = Math.min(2.5, Math.max(0.25, v.zoom * factor));
+      const worldX = (sx - v.x) / v.zoom;
+      const worldY = (sy - v.y) / v.zoom;
+      const nx = sx - worldX * newZoom;
+      const ny = sy - worldY * newZoom;
+      setView({ x: nx, y: ny, zoom: newZoom });
+    };
+    root.addEventListener('wheel', onWheel, { passive: false });
+    return () => root.removeEventListener('wheel', onWheel);
+  }, []);
+
+  /* ----------------------- zoom helpers ----------------------- */
+  const zoomBy = (factor) => {
+    const r = rootRef.current.getBoundingClientRect();
+    const sx = r.width / 2, sy = r.height / 2;
+    const v = viewRef.current;
+    const newZoom = Math.min(2.5, Math.max(0.25, v.zoom * factor));
+    const worldX = (sx - v.x) / v.zoom;
+    const worldY = (sy - v.y) / v.zoom;
+    setView({ x: sx - worldX * newZoom, y: sy - worldY * newZoom, zoom: newZoom });
+  };
+  const resetView = () => setView({ x: 0, y: 0, zoom: 1 });
+  const fitView = () => {
+    if (!nodes.length || !rootRef.current) return;
+    const pad = 80;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const n of nodes) {
+      const t = NODE_TYPES[n.type];
+      const h = nodeHeight(t);
+      minX = Math.min(minX, n.x);
+      minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + NODE_W);
+      maxY = Math.max(maxY, n.y + h);
+    }
+    const r = rootRef.current.getBoundingClientRect();
+    const w = maxX - minX, hh = maxY - minY;
+    const zoom = Math.min(2.5, Math.max(0.25, Math.min((r.width - pad * 2) / w, (r.height - pad * 2) / hh)));
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    setView({ x: r.width / 2 - cx * zoom, y: r.height / 2 - cy * zoom, zoom });
+  };
+
+  /* ----------------------- mutations ----------------------- */
+  const deleteNode = (id) => {
+    commit('deleteNode');
+    // spawn ghost ropes for severed wires
+    for (const w of wiresRef.current) {
+      if (w.from.node === id || w.to.node === id) {
+        const rope = ropesRef.current.get(w.id);
+        if (rope) {
+          ghostsRef.current.push({
+            id: 'g' + uid(),
+            parts: rope.parts.map(p => ({ x: p.x, y: p.y, px: p.x, py: p.y })),
+            segLen: rope.segLen,
+            age: 0, ttl: 700,
+          });
+        }
+      }
+    }
+    setNodes(ns => ns.filter(n => n.id !== id));
+    setWires(ws => ws.filter(w => w.from.node !== id && w.to.node !== id));
+    setSelected(null);
+    if (inspectorId === id) setInspectorId(null);
+  };
+  const deleteWire = (id, snipAt, silent) => {
+    commit('deleteWire');
+    const wire = wiresRef.current.find(ww => ww.id === id);
+    const rope = ropesRef.current.get(id);
+    if (rope && wire) {
+      let splitIdx = Math.floor(rope.parts.length / 2);
+      if (snipAt) {
+        let bestD = Infinity;
+        for (let i = 1; i < rope.parts.length - 1; i++) {
+          const p = rope.parts[i];
+          const d = (p.x - snipAt.x) ** 2 + (p.y - snipAt.y) ** 2;
+          if (d < bestD) { bestD = d; splitIdx = i; }
+        }
+      }
+      splitIdx = Math.max(2, Math.min(rope.parts.length - 3, splitIdx));
+      const clone = (p) => ({ x: p.x, y: p.y, px: p.x, py: p.y });
+      const left = rope.parts.slice(0, splitIdx + 1).map(clone);
+      const right = rope.parts.slice(splitIdx).map(clone);
+      // outward kick at cut so halves visibly separate
+      const cutP = rope.parts[splitIdx];
+      const a = rope.parts[splitIdx - 1] || cutP;
+      const b = rope.parts[splitIdx + 1] || cutP;
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const tx = dx / len, ty = dy / len;
+      const kick = 2.4;
+      left[left.length - 1].px += tx * kick;
+      left[left.length - 1].py += ty * kick - 0.8;
+      right[0].px -= tx * kick;
+      right[0].py -= ty * kick - 0.8;
+      // hang then fall: pinned at the anchored end for hangUntil ms, then both ends free + fade
+      const HANG = 650, FALL = 850;
+      ghostsRef.current.push({
+        id: 'g' + uid(), parts: left, segLen: rope.segLen,
+        age: 0, ttl: HANG + FALL,
+        phase: 'hanging', hangUntil: HANG,
+        anchor: { nodeId: wire.from.node, side: 'out', port: wire.from.port },
+        anchorAt: 'start',
+      });
+      ghostsRef.current.push({
+        id: 'g' + uid(), parts: right, segLen: rope.segLen,
+        age: 0, ttl: HANG + FALL,
+        phase: 'hanging', hangUntil: HANG,
+        anchor: { nodeId: wire.to.node, side: 'in', port: wire.to.port },
+        anchorAt: 'end',
+      });
+      if (!silent) {
+        const angle = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+        cutsRef.current.push({
+          id: 'k' + uid(),
+          x: snipAt?.x ?? cutP.x,
+          y: snipAt?.y ?? cutP.y,
+          angle,
+          age: 0, ttl: 520,
+        });
+      }
+    }
+    setWires(ws => ws.filter(w => w.id !== id));
+    ropesRef.current.delete(id);
+  };
+
+  // Staged scissor cut: scissor closes ~120ms first, THEN the rope splits.
+  const cutWireStaged = (wireId, point) => {
+    const rope = ropesRef.current.get(wireId);
+    if (!rope) return;
+    // figure tangent angle at cut point so scissors orient along the wire
+    let splitIdx = Math.floor(rope.parts.length / 2);
+    let bestD = Infinity;
+    for (let i = 1; i < rope.parts.length - 1; i++) {
+      const p = rope.parts[i];
+      const d = (p.x - point.x) ** 2 + (p.y - point.y) ** 2;
+      if (d < bestD) { bestD = d; splitIdx = i; }
+    }
+    const a = rope.parts[Math.max(0, splitIdx - 1)];
+    const b = rope.parts[Math.min(rope.parts.length - 1, splitIdx + 1)];
+    const angle = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+    cutsRef.current.push({
+      id: 'k' + uid(),
+      x: point.x, y: point.y, angle,
+      age: 0, ttl: 520, snipFrame: 130,
+    });
+    setCuttingWires(prev => ({ ...prev, [wireId]: performance.now() }));
+    setTimeout(() => {
+      deleteWire(wireId, point, true); // silent — sprite already running
+      setCuttingWires(prev => { const n = { ...prev }; delete n[wireId]; return n; });
+    }, 130);
+  };
+  const addNode = (type) => {
+    const r = rootRef.current.getBoundingClientRect();
+    const v = viewRef.current;
+    const sx = r.width / 2, sy = r.height / 2;
+    const wx = (sx - v.x) / v.zoom - NODE_W / 2;
+    const wy = (sy - v.y) / v.zoom - 50;
+    const jitter = 60 / v.zoom;
+    const newId = uid();
+    commit('addNode');
+    setNodes(ns => [...ns, {
+      id: newId, type,
+      x: wx + (Math.random() - 0.5) * jitter,
+      y: wy + (Math.random() - 0.5) * jitter,
+    }]);
+    triggerBounce(newId);
+    setMenuOpen(false);
+  };
+  const duplicateNode = (id) => {
+    const src = nodesRef.current.find(n => n.id === id);
+    if (!src) return;
+    commit('duplicate');
+    const newId = uid();
+    setNodes(ns => [...ns, { ...JSON.parse(JSON.stringify(src)), id: newId, x: src.x + 24, y: src.y + 24 }]);
+    triggerBounce(newId);
+    setSelected({ kind: 'node', id: newId });
+  };
+
+  /* ----------------------- keyboard ----------------------- */
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = e.target?.tagName;
+      const inField = tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable;
+      const meta = e.metaKey || e.ctrlKey;
+      if (meta && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
+      if (meta && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); redo(); return; }
+      if (inField) return;
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        if (selected?.kind === 'node') deleteNode(selected.id);
+        if (selected?.kind === 'wire') deleteWire(selected.id);
+      }
+      if (e.key === 'Escape') { setSelected(null); setMenuOpen(false); draftRef.current = null; }
+      if (e.code === 'Space' && !e.repeat) { setSpaceDown(true); e.preventDefault(); }
+      if ((e.key === '=' || e.key === '+')) { zoomBy(1.2); }
+      if (e.key === '-') { zoomBy(1 / 1.2); }
+      if (e.key === '0') { resetView(); }
+      if (e.key === '1') { fitView(); }
+      if (e.key.toLowerCase() === 'd' && selected?.kind === 'node') { duplicateNode(selected.id); }
+    };
+    const onKeyUp = (e) => { if (e.code === 'Space') setSpaceDown(false); };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); };
+  }, [selected, nodes, undo, redo]);
+
+  /* ----------------------- render ----------------------- */
+  const transform = `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
+  const isPanning = dragRef.current?.kind === 'pan';
+  const cursor = isPanning ? 'grabbing' : (spaceDown ? 'grab' : 'default');
+  return (
+    <ThemeCtx.Provider value={c}>
+    <div
+      ref={rootRef}
+      onPointerMove={onRootPointerMove}
+      onPointerUp={onRootPointerUp}
+      onPointerDown={onRootPointerDown}
+      style={{ position: 'absolute', inset: 0, overflow: 'hidden', cursor }}
+    >
+      {/* dotted background — pans + zooms with view */}
+      <div data-bg style={{
+        position: 'absolute', inset: 0,
+        backgroundImage: `radial-gradient(${c.dot} 1.3px, transparent 1.3px)`,
+        backgroundSize: `${28 * view.zoom}px ${28 * view.zoom}px`,
+        backgroundPosition: `${view.x}px ${view.y}px`,
+      }} />
+      {/* subtle vignette */}
+      <div data-bg style={{
+        position: 'absolute', inset: 0, pointerEvents: 'none',
+        background: `radial-gradient(ellipse at center, transparent 40%, ${c.vignette} 100%)`
+      }} />
+
+      <Toolbar onAdd={() => setMenuOpen(o => !o)} menuOpen={menuOpen} onPick={addNode}
+        dark={dark} onToggleTheme={() => setDark(d => !d)} />
+
+      {/* wires layer */}
+      <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' }}>
+        <defs>
+          <filter id="wire-shadow" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur in="SourceAlpha" stdDeviation="2" />
+            <feOffset dx="0" dy="2" result="off" />
+            <feComponentTransfer><feFuncA type="linear" slope={dark ? 0.45 : 0.18} /></feComponentTransfer>
+            <feMerge><feMergeNode /><feMergeNode in="SourceGraphic" /></feMerge>
+          </filter>
+        </defs>
+        <g transform={`translate(${view.x} ${view.y}) scale(${view.zoom})`}>
+        {wires.map(w => {
+          const rope = ropesRef.current.get(w.id);
+          if (!rope) return null;
+          const isSel = selected?.kind === 'wire' && selected.id === w.id;
+          const isHover = hoverWire === w.id;
+          const path = ropePath(rope.parts);
+          const stroke = isSel ? c.accent : c.wire;
+          const width = isSel ? 3 : isHover ? 2.8 : 2;
+          return (
+            <g key={w.id}>
+              {/* fat invisible hit area */}
+              <path d={path} fill="none" stroke="transparent" strokeWidth="14"
+                style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  setSelected({ kind: 'wire', id: w.id });
+                  const r = rootRef.current.getBoundingClientRect();
+                  const v = viewRef.current;
+                  const wx = (e.clientX - r.left - v.x) / v.zoom;
+                  const wy = (e.clientY - r.top - v.y) / v.zoom;
+                  const sx = e.clientX, sy = e.clientY;
+                  const wid = w.id;
+                  const onUp = (ev) => {
+                    window.removeEventListener('pointerup', onUp);
+                    if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) pluckWire(wid, wx, wy);
+                  };
+                  window.addEventListener('pointerup', onUp);
+                }}
+                onDoubleClick={() => deleteWire(w.id)}
+                onPointerEnter={() => setHoverWire(w.id)}
+                onPointerLeave={() => setHoverWire(null)}
+              />
+              <path d={path} fill="none" stroke={stroke} strokeWidth={width}
+                strokeLinecap="round" filter="url(#wire-shadow)"
+                style={{ transition: 'stroke .15s' }} />
+              {isSel && !cuttingWires[w.id] && (
+                <g pointerEvents="none">
+                  {(() => {
+                    const mid = rope.parts[Math.floor(rope.parts.length / 2)];
+                    const a = rope.parts[Math.max(0, Math.floor(rope.parts.length/2) - 1)];
+                    const b = rope.parts[Math.min(rope.parts.length - 1, Math.floor(rope.parts.length/2) + 1)];
+                    const angle = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+                    return (
+                      <g transform={`translate(${mid.x}, ${mid.y})`}>
+                        <circle r="14" fill={c.card} stroke={c.accent} strokeWidth="1.3"
+                          style={{ pointerEvents: 'auto', cursor: 'pointer' }}
+                          onPointerDown={(e) => { e.stopPropagation(); }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            cutWireStaged(w.id, { x: mid.x, y: mid.y });
+                          }}
+                        >
+                          <title>Cut wire</title>
+                        </circle>
+                        <g transform={`rotate(${angle})`} pointerEvents="none">
+                          <ScissorsSVG color={c.accent} progress={0} />
+                        </g>
+                      </g>
+                    );
+                  })()}
+                </g>
+              )}
+            </g>
+          );
+        })}
+        {/* ghost ropes: hang from anchored end, then fall + fade */}
+        {ghostsRef.current.map(g => {
+          let opacity;
+          if (g.phase === 'hanging') {
+            opacity = 0.85;
+          } else {
+            const fallElapsed = g.age - (g.fallStart ?? g.hangUntil ?? 0);
+            const fallDur = g.ttl - (g.hangUntil ?? 0);
+            const u = Math.max(0, Math.min(1, fallElapsed / fallDur));
+            opacity = (1 - u) * 0.85;
+          }
+          return (
+            <path key={g.id} d={ropePath(g.parts)} fill="none"
+              stroke={c.wire} strokeWidth={2} strokeLinecap="round"
+              opacity={opacity} pointerEvents="none" />
+          );
+        })}
+        {/* connection bursts */}
+        {burstsRef.current.map(b => {
+          const u = b.age / b.ttl;
+          const r = 4 + u * 26;
+          const op = 1 - u;
+          return (
+            <g key={b.id} pointerEvents="none">
+              <circle cx={b.x} cy={b.y} r={r} fill="none" stroke={c.accent} strokeWidth={2 * (1 - u)} opacity={op} />
+              {[0, 1, 2, 3, 4, 5].map(i => {
+                const ang = (i / 6) * Math.PI * 2;
+                const d = 2 + u * 18;
+                return <circle key={i} cx={b.x + Math.cos(ang) * d} cy={b.y + Math.sin(ang) * d}
+                  r={2 * (1 - u)} fill={c.accent} opacity={op} />;
+              })}
+            </g>
+          );
+        })}
+        {/* cut sprites (scissors snip + drift) */}
+        {cutsRef.current.map(k => {
+          const snip = k.snipFrame ?? 100;   // ms at which blades meet
+          const driftTime = Math.max(120, k.ttl - snip);
+          const closeU = Math.min(1, k.age / snip);
+          const driftU = Math.max(0, Math.min(1, (k.age - snip) / driftTime));
+          // tiny anticipation: bigger when about to snip, then drift away
+          const sc = (1 + closeU * 0.08) * (1 - driftU * 0.45);
+          const offY = -driftU * 18;
+          const offX = driftU * 6;
+          const rot = driftU * 18;
+          const opacity = driftU > 0 ? 1 - driftU * driftU : 1;
+          return (
+            <g key={k.id} pointerEvents="none"
+              transform={`translate(${k.x + offX}, ${k.y + offY}) rotate(${k.angle + rot}) scale(${sc})`}
+              opacity={opacity}>
+              <ScissorsSVG color={c.accent} progress={closeU} />
+              {/* snip flash + thread shards at the moment blades meet */}
+              {closeU >= 1 && driftU < 0.6 && [0, 1, 2, 3].map(i => {
+                const ang = (i / 4) * Math.PI * 2;
+                const d = 4 + driftU * 18;
+                return <circle key={i}
+                  cx={Math.cos(ang) * d} cy={Math.sin(ang) * d}
+                  r={1.6 * (1 - driftU)} fill={c.wire} opacity={0.7 * (1 - driftU)} />;
+              })}
+            </g>
+          );
+        })}
+        {/* draft wire */}
+        {draftRef.current && (() => {
+          const d = draftRef.current;
+          const dx = d.x - d.startX;
+          const sag = Math.max(20, Math.abs(dx) * 0.25);
+          const mx = (d.startX + d.x) / 2;
+          const my = (d.startY + d.y) / 2 + sag;
+          return (
+            <g pointerEvents="none">
+              <path d={`M ${d.startX} ${d.startY} Q ${mx} ${my} ${d.x} ${d.y}`}
+                fill="none" stroke={c.accent} strokeWidth={magnetPort ? 2.5 : 2}
+                strokeDasharray={magnetPort ? null : '6 4'} strokeLinecap="round" />
+              {magnetPort && <circle cx={d.x} cy={d.y} r="6" fill={c.accent} opacity={0.85} />}
+            </g>
+          );
+        })()}
+        </g>
+      </svg>
+
+      {/* nodes — pan/zoom transform */}
+      <div style={{
+        position: 'absolute', left: 0, top: 0, width: 0, height: 0,
+        transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
+        transformOrigin: '0 0',
+      }}>
+      {nodes.map(n => (
+        <NodeCard
+          key={n.id}
+          node={n}
+          name={getName(n)}
+          body={getBody(n)}
+          selected={selected?.kind === 'node' && selected.id === n.id}
+          magnetIdx={magnetPort?.nodeId === n.id ? magnetPort.portIdx : -1}
+          bouncing={bouncing[n.id]}
+          now={tick && performance.now()}
+          onPointerDown={(e) => onNodePointerDown(e, n)}
+          onDoubleClick={() => setInspectorId(n.id)}
+          onPortDown={(e, side, idx) => onPortPointerDown(e, n, side, idx)}
+          onDelete={() => deleteNode(n.id)}
+        />
+      ))}
+      </div>
+
+      <Minimap nodes={nodes} wires={wires} view={view} setView={setView} rootRef={rootRef}
+        selectedId={selected?.kind === 'node' ? selected.id : null}
+        inspectorId={inspectorId} />
+
+      <Inspector
+        node={inspectorId != null ? nodes.find(n => n.id === inspectorId) : null}
+        onPatch={(patch, dedupKey) => inspectorId != null && updateNode(inspectorId, patch, dedupKey)}
+        onDuplicate={() => inspectorId != null && duplicateNode(inspectorId)}
+        onDelete={() => { if (inspectorId != null) { const id = inspectorId; setInspectorId(null); deleteNode(id); } }}
+        onClose={() => setInspectorId(null)}
+      />
+
+      <ZoomControls zoom={view.zoom} onIn={() => zoomBy(1.2)} onOut={() => zoomBy(1/1.2)}
+        onFit={fitView} onReset={resetView}
+        canUndo={historyRef.current.past.length > 0} canRedo={historyRef.current.future.length > 0}
+        onUndo={undo} onRedo={redo} />
+
+      {/* status pill */}
+      <div style={{
+        position: 'absolute', bottom: 14, right: 16,
+        fontFamily: "'JetBrains Mono', monospace",
+        fontSize: 11, color: c.muted,
+        display: 'flex', gap: 14, alignItems: 'center',
+        background: c.pill, backdropFilter: 'blur(6px)',
+        border: `1px solid ${c.border}`, padding: '6px 12px', borderRadius: 999,
+      }}>
+        <span>{nodes.length} nodes</span>
+        <span style={{ opacity: .3 }}>·</span>
+        <span>{wires.length} wires</span>
+        <span style={{ opacity: .3 }}>·</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <span style={{ width: 6, height: 6, borderRadius: 999, background: c.status, boxShadow: `0 0 8px ${c.status}` }} />
+          ready
+        </span>
+      </div>
+
+      <Hints />
+    </div>
+    </ThemeCtx.Provider>
+  );
+}
+
+/* ----------------------------- Toolbar ----------------------------- */
+function Toolbar({ onAdd, menuOpen, onPick, dark, onToggleTheme }) {
+  const c = useTheme();
+  return (
+    <>
+      <div style={{ position: 'absolute', top: 14, left: 14, display: 'flex', gap: 8, alignItems: 'stretch', zIndex: 50 }}>
+        <button onClick={(e) => { e.stopPropagation(); onAdd(); }} style={tbBtn(menuOpen, c)}>
+          <IPlus size={14} stroke={menuOpen ? c.invInk : c.ink} />
+          <span>Add node</span>
+          <kbd style={kbd(menuOpen, c)}>N</kbd>
+        </button>
+        <div style={tbStatic(c)}>
+          <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: c.muted }}>workflow.draft</span>
+        </div>
+        <button onClick={(e) => { e.stopPropagation(); onToggleTheme(); }}
+          title={dark ? 'Switch to light' : 'Switch to dark'}
+          style={iconBtn(c)}>
+          {dark ? <ISun size={14} stroke={c.ink} /> : <IMoon size={14} stroke={c.ink} />}
+        </button>
+      </div>
+      {menuOpen && (
+        <div onPointerDown={(e) => e.stopPropagation()} style={{
+          position: 'absolute', top: 56, left: 14, zIndex: 60,
+          background: c.card, border: `1px solid ${c.border2}`,
+          borderRadius: 12, padding: 6, boxShadow: c.shadowMenu,
+          minWidth: 220, fontFamily: 'inherit', color: c.ink,
+        }}>
+          <div style={{ fontSize: 10, letterSpacing: '.08em', textTransform: 'uppercase', color: c.muted2, padding: '8px 10px 4px' }}>Add node</div>
+          {Object.entries(NODE_TYPES).map(([key, t]) => {
+            const TIcon = t.Icon;
+            return (
+              <button key={key} onClick={() => onPick(key)} style={menuRow(c)}
+                onMouseEnter={(e) => e.currentTarget.style.background = c.chip}
+                onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}>
+                <span style={{ width: 28, height: 28, display: 'grid', placeItems: 'center',
+                  background: c.chip, borderRadius: 8, color: c.ink }}>
+                  <TIcon size={14} />
+                </span>
+                <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }}>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: c.ink }}>{t.label}</span>
+                  <span style={{ fontSize: 11, color: c.muted2 }}>{t.body}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
+function tbBtn(active, c) {
+  return {
+    display: 'inline-flex', alignItems: 'center', gap: 8,
+    background: active ? c.ink : c.card,
+    color: active ? c.invInk : c.ink,
+    border: `1px solid ${c.border2}`,
+    padding: '8px 12px 8px 10px',
+    borderRadius: 10,
+    fontSize: 13, fontWeight: 600, fontFamily: 'inherit',
+    cursor: 'pointer',
+    boxShadow: c.shadowToolbar,
+    transition: 'background .15s, color .15s, border-color .15s',
+  };
+}
+const tbStatic = (c) => ({
+  display: 'inline-flex', alignItems: 'center', gap: 8,
+  background: c.pill, backdropFilter: 'blur(6px)',
+  border: `1px solid ${c.border}`,
+  padding: '8px 12px', borderRadius: 10,
+});
+const iconBtn = (c) => ({
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+  width: 38, background: c.card,
+  border: `1px solid ${c.border2}`,
+  borderRadius: 10, cursor: 'pointer', padding: 0,
+  boxShadow: c.shadowToolbar,
+  transition: 'background .15s',
+});
+const kbd = (active, c) => ({
+  fontFamily: "'JetBrains Mono', monospace", fontSize: 10,
+  background: active ? c.kbdActiveBg : c.chip,
+  color: active ? c.kbdActiveFg : c.muted,
+  padding: '2px 5px', borderRadius: 4, marginLeft: 2,
+});
+const menuRow = (c) => ({
+  display: 'flex', alignItems: 'center', gap: 10,
+  width: '100%', padding: '6px 8px', borderRadius: 8,
+  background: 'transparent', border: 'none', cursor: 'pointer',
+  fontFamily: 'inherit', textAlign: 'left',
+  transition: 'background .15s',
+});
+
+/* ----------------------------- NodeCard ---------------------------- */
+function NodeCard({ node, name, body, selected, magnetIdx, bouncing, now, onPointerDown, onDoubleClick, onPortDown, onDelete }) {
+  const c = useTheme();
+  const t = NODE_TYPES[node.type];
+  const h = nodeHeight(t);
+  const TIcon = t.Icon;
+  // drop bounce only — no idle breath (was causing ropes to jitter)
+  let scale = 1;
+  if (bouncing) {
+    const elapsed = (now || performance.now()) - bouncing;
+    if (elapsed < 320) {
+      const u = elapsed / 320;
+      const bounce = 1 + Math.sin(u * Math.PI) * 0.04 - (u < 0.4 ? (0.4 - u) * 0.08 : 0);
+      scale *= bounce;
+    }
+  }
+  return (
+    <div
+      onPointerDown={onPointerDown}
+      onDoubleClick={onDoubleClick}
+      style={{
+        position: 'absolute', left: node.x, top: node.y,
+        width: NODE_W, height: h,
+        background: c.card,
+        color: c.ink,
+        borderRadius: 14,
+        border: selected ? `1.5px solid ${c.accent}` : `1px solid ${c.border2}`,
+        boxShadow: selected ? c.shadowCardSel : c.shadowCard,
+        cursor: 'grab',
+        userSelect: 'none',
+        touchAction: 'none',
+        zIndex: 10,
+        transform: `scale(${scale})`,
+        transformOrigin: '50% 50%',
+        transition: 'background .25s, border-color .15s, box-shadow .15s',
+      }}
+    >
+      {/* header */}
+      <div style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        padding: '12px 12px 8px 12px',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+          <span style={{
+            width: 22, height: 22, display: 'grid', placeItems: 'center',
+            background: c.chip, borderRadius: 6, color: c.ink, flex: '0 0 auto',
+          }}>
+            <TIcon size={13} />
+          </span>
+          <span style={{ fontSize: 13, fontWeight: 600, letterSpacing: '-.005em', color: c.ink,
+            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
+        </div>
+        <div data-no-drag style={{ display: 'flex', alignItems: 'center', gap: 4, flex: '0 0 auto' }}>
+          <span style={{
+            fontFamily: "'JetBrains Mono', monospace", fontSize: 10,
+            color: c.muted2,
+          }}>#{node.id}</span>
+          <button
+            onPointerDown={(e) => { e.stopPropagation(); }}
+            onClick={(e) => { e.stopPropagation(); onDelete(); }}
+            style={{
+              background: 'transparent', border: 'none', cursor: 'pointer',
+              padding: 4, borderRadius: 6, color: c.muted2,
+              display: 'grid', placeItems: 'center',
+              transition: 'background .15s, color .15s',
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = c.trashHover; e.currentTarget.style.color = c.trashHoverFg; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = c.muted2; }}
+          >
+            <ITrash size={13} />
+          </button>
+        </div>
+      </div>
+      {/* body */}
+      <div style={{ padding: '0 12px' }}>
+        <div style={{
+          background: c.card2,
+          border: `1px solid ${c.borderSubtle}`,
+          padding: '7px 11px', borderRadius: 8,
+          fontFamily: "'JetBrains Mono', monospace",
+          fontSize: 11.5, color: c.codeFg,
+          textAlign: 'left',
+          overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis',
+        }}>{body}</div>
+      </div>
+
+      {/* output labels (filter) */}
+      {t.outLabels && (
+        <div style={{ position: 'absolute', right: 12, top: HEADER_H + BODY_H, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {t.outLabels.map((l, i) => {
+            const usable = h - HEADER_H - 16;
+            const yLocal = HEADER_H + 8 + (usable / t.outputs) * (i + 0.5);
+            return (
+              <span key={i} style={{
+                position: 'absolute',
+                right: 0,
+                top: yLocal - HEADER_H - BODY_H - 7,
+                fontSize: 10,
+                fontFamily: "'JetBrains Mono', monospace",
+                color: c.muted2,
+                pointerEvents: 'none',
+              }}>{l}</span>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ports */}
+      {Array.from({ length: t.inputs }).map((_, i) => {
+        const p = portPos(node, 'in', i);
+        return (
+          <Port key={'in' + i} side="in" idx={i} nodeId={node.id}
+            x={-PORT_R} y={p.localY - PORT_R} magnet={magnetIdx === i}
+            onPointerDown={(e) => onPortDown(e, 'in', i)} />
+        );
+      })}
+      {Array.from({ length: t.outputs }).map((_, i) => {
+        const p = portPos(node, 'out', i);
+        return (
+          <Port key={'out' + i} side="out" idx={i} nodeId={node.id}
+            x={NODE_W - PORT_R} y={p.localY - PORT_R}
+            filled
+            onPointerDown={(e) => onPortDown(e, 'out', i)} />
+        );
+      })}
+    </div>
+  );
+}
+
+const PORT_R = 7;
+function Port({ side, idx, nodeId, x, y, filled, magnet, onPointerDown }) {
+  const c = useTheme();
+  const attr = side === 'in' ? { 'data-port-in': idx, 'data-node': nodeId } : { 'data-port-out': idx, 'data-node': nodeId };
+  return (
+    <div
+      data-no-drag
+      onPointerDown={onPointerDown}
+      {...attr}
+      style={{
+        position: 'absolute', left: x, top: y,
+        width: PORT_R * 2, height: PORT_R * 2,
+        borderRadius: '50%',
+        background: filled ? c.ink : (magnet ? c.accent : c.card),
+        border: `2px solid ${magnet ? c.accent : c.ink}`,
+        cursor: side === 'out' ? 'crosshair' : 'pointer',
+        boxShadow: magnet ? `0 0 0 6px ${c.accentGlow}, ${c.shadowPort}` : c.shadowPort,
+        transform: magnet ? 'scale(1.55)' : 'scale(1)',
+        zIndex: 20,
+        transition: 'transform .15s cubic-bezier(.34,1.56,.64,1), background .15s, border-color .15s, box-shadow .15s',
+      }}
+      onPointerEnter={(e) => { if (!magnet) e.currentTarget.style.transform = 'scale(1.25)'; }}
+      onPointerLeave={(e) => { if (!magnet) e.currentTarget.style.transform = 'scale(1)'; }}
+    />
+  );
+}
+
+/* ------------------------------- Hints ----------------------------- */
+function Hints() {
+  const c = useTheme();
+  const hk = {
+    background: c.pill, border: `1px solid ${c.border2}`,
+    padding: '1px 6px', borderRadius: 4, color: c.inkSoft, marginRight: 4,
+  };
+  return (
+    <div style={{
+      position: 'absolute', bottom: 14, left: 16,
+      fontSize: 11, fontFamily: "'JetBrains Mono', monospace",
+      color: c.muted2,
+      display: 'flex', gap: 14, alignItems: 'center',
+      flexWrap: 'wrap', maxWidth: 'calc(100% - 320px)',
+    }}>
+      <span><kbd style={hk}>scroll</kbd> zoom</span>
+      <span><kbd style={hk}>drag bg</kbd> pan</span>
+      <span><kbd style={hk}>dbl-click</kbd> inspect</span>
+      <span><kbd style={hk}>✂</kbd> cut</span>
+      <span><kbd style={hk}>⌘Z</kbd> undo</span>
+    </div>
+  );
+}
+
+/* --------------------------- ZoomControls -------------------------- */
+function ZoomControls({ zoom, onIn, onOut, onFit, onReset, canUndo, canRedo, onUndo, onRedo }) {
+  const c = useTheme();
+  const wrap = {
+    position: 'absolute', bottom: 56, right: 16,
+    display: 'flex', alignItems: 'center', gap: 0,
+    background: c.pill, backdropFilter: 'blur(6px)',
+    border: `1px solid ${c.border}`, borderRadius: 999,
+    padding: 3, zIndex: 40,
+  };
+  const btn = (enabled = true) => ({
+    background: 'transparent', border: 'none', cursor: enabled ? 'pointer' : 'default',
+    color: c.ink, padding: '6px 8px', borderRadius: 999,
+    display: 'grid', placeItems: 'center',
+    fontFamily: 'inherit',
+    opacity: enabled ? 1 : 0.3,
+    transition: 'background .15s, opacity .15s',
+  });
+  const sep = { width: 1, height: 18, background: c.border2, margin: '0 2px' };
+  const hov = (e, on) => { e.currentTarget.style.background = on ? c.chip : 'transparent'; };
+  return (
+    <div style={wrap} onPointerDown={(e) => e.stopPropagation()}>
+      <button title="Undo  (⌘Z)" style={btn(canUndo)} disabled={!canUndo} onClick={onUndo}
+        onMouseEnter={(e) => canUndo && hov(e, true)} onMouseLeave={(e) => hov(e, false)}>
+        <IUndo size={13} stroke={c.ink} />
+      </button>
+      <button title="Redo  (⌘⇧Z)" style={btn(canRedo)} disabled={!canRedo} onClick={onRedo}
+        onMouseEnter={(e) => canRedo && hov(e, true)} onMouseLeave={(e) => hov(e, false)}>
+        <IRedo size={13} stroke={c.ink} />
+      </button>
+      <div style={sep} />
+      <button title="Zoom out  (−)" style={btn()} onClick={onOut}
+        onMouseEnter={(e) => hov(e, true)} onMouseLeave={(e) => hov(e, false)}>
+        <IMinus size={13} stroke={c.ink} />
+      </button>
+      <button title="Reset (0)" style={{ ...btn(), fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: c.muted, minWidth: 46 }}
+        onClick={onReset}
+        onMouseEnter={(e) => hov(e, true)} onMouseLeave={(e) => hov(e, false)}>
+        {Math.round(zoom * 100)}%
+      </button>
+      <button title="Zoom in  (+)" style={btn()} onClick={onIn}
+        onMouseEnter={(e) => hov(e, true)} onMouseLeave={(e) => hov(e, false)}>
+        <IPlus size={13} stroke={c.ink} />
+      </button>
+      <div style={sep} />
+      <button title="Fit to content (1)" style={btn()} onClick={onFit}
+        onMouseEnter={(e) => hov(e, true)} onMouseLeave={(e) => hov(e, false)}>
+        <IMaximize size={13} stroke={c.ink} />
+      </button>
+    </div>
+  );
+}
+
+/* ----------------------------- Inspector --------------------------- */
+function Inspector({ node, onPatch, onDuplicate, onDelete, onClose }) {
+  const c = useTheme();
+  const open = !!node;
+  const t = node ? NODE_TYPES[node.type] : null;
+  const TIcon = t?.Icon;
+  return (
+    <div style={{
+      position: 'absolute', top: 14, right: 14,
+      width: 320,
+      maxHeight: 'calc(100% - 90px)',
+      background: c.card,
+      border: `1px solid ${c.border2}`,
+      borderRadius: 14,
+      boxShadow: c.shadowMenu,
+      zIndex: 45,
+      overflow: 'hidden',
+      transform: open ? 'translateX(0)' : 'translateX(calc(100% + 28px))',
+      opacity: open ? 1 : 0,
+      pointerEvents: open ? 'auto' : 'none',
+      transition: 'transform .25s cubic-bezier(.34,1.2,.64,1), opacity .2s',
+      display: 'flex', flexDirection: 'column',
+    }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onWheel={(e) => e.stopPropagation()}
+    >
+      {node && (
+        <>
+          <div style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            padding: '14px 14px 12px', borderBottom: `1px solid ${c.border}`,
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              <span style={{
+                width: 28, height: 28, display: 'grid', placeItems: 'center',
+                background: c.chip, borderRadius: 8, color: c.ink, flex: '0 0 auto',
+              }}>
+                <TIcon size={15} />
+              </span>
+              <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: c.ink,
+                  whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {t.label}
+                </span>
+                <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 10, color: c.muted2 }}>
+                  node #{node.id}
+                </span>
+              </div>
+            </div>
+            <button onClick={onClose} style={{
+              background: 'transparent', border: 'none', cursor: 'pointer',
+              padding: 6, borderRadius: 8, color: c.muted, display: 'grid', placeItems: 'center',
+            }}
+              onMouseEnter={(e) => { e.currentTarget.style.background = c.chip; e.currentTarget.style.color = c.ink; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = c.muted; }}
+            ><IX size={14} /></button>
+          </div>
+
+          <div style={{ padding: '14px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <Field label="Name" value={node.name ?? t.label} placeholder={t.label}
+              onChange={(v) => onPatch({ name: v }, `name:${node.id}`)} />
+            <Field label={fieldLabel(node.type, 'body')} value={node.body ?? t.body} placeholder={t.body} mono
+              onChange={(v) => onPatch({ body: v }, `body:${node.id}`)} />
+            {extraField(node.type) && (
+              <Field label={extraField(node.type).label} value={node[extraField(node.type).key] ?? ''}
+                placeholder={extraField(node.type).placeholder} mono multiline
+                onChange={(v) => onPatch({ [extraField(node.type).key]: v }, `extra:${node.id}`)} />
+            )}
+          </div>
+
+          <div style={{
+            padding: '12px 14px', borderTop: `1px solid ${c.border}`,
+            display: 'flex', gap: 8, justifyContent: 'space-between',
+          }}>
+            <button onClick={onDuplicate} style={ghostBtn(c)}
+              onMouseEnter={(e) => e.currentTarget.style.background = c.chip}
+              onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}>
+              <ICopy size={12} stroke={c.ink} /> Duplicate
+              <kbd style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 10, color: c.muted2, marginLeft: 4 }}>D</kbd>
+            </button>
+            <button onClick={onDelete} style={{
+              ...ghostBtn(c), color: c.trashHoverFg,
+            }}
+              onMouseEnter={(e) => e.currentTarget.style.background = c.trashHover}
+              onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}>
+              <ITrash size={12} stroke={c.trashHoverFg} /> Delete
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function fieldLabel(type, slot) {
+  if (slot === 'body') {
+    return ({
+      trigger: 'Schedule', http: 'Request', transform: 'Expression',
+      filter: 'Condition', db: 'Query', send: 'Channel',
+    })[type] || 'Body';
+  }
+  return slot;
+}
+function extraField(type) {
+  return ({
+    http: { key: 'headers', label: 'Headers', placeholder: 'Authorization: Bearer …' },
+    transform: { key: 'code', label: 'Code', placeholder: '(input) => …' },
+    filter: { key: 'else', label: 'Else branch', placeholder: 'on false: continue / stop' },
+    db: { key: 'connection', label: 'Connection', placeholder: 'postgres://…' },
+    trigger: { key: 'timezone', label: 'Timezone', placeholder: 'UTC' },
+    send: { key: 'message', label: 'Message template', placeholder: 'Alert: {{title}}' },
+  })[type];
+}
+
+function Field({ label, value, placeholder, onChange, mono, multiline }) {
+  const c = useTheme();
+  const common = {
+    width: '100%', boxSizing: 'border-box',
+    background: c.card2,
+    border: `1px solid ${c.border}`,
+    borderRadius: 8,
+    padding: '8px 10px',
+    color: c.ink,
+    fontFamily: mono ? "'JetBrains Mono', monospace" : 'inherit',
+    fontSize: mono ? 11.5 : 12.5,
+    outline: 'none',
+    resize: 'none',
+    transition: 'border-color .15s, background .15s',
+  };
+  const onFocus = (e) => { e.target.style.borderColor = c.accent; };
+  const onBlur = (e) => { e.target.style.borderColor = c.border; };
+  return (
+    <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <span style={{ fontSize: 10, letterSpacing: '.08em', textTransform: 'uppercase', color: c.muted2 }}>{label}</span>
+      {multiline ? (
+        <textarea rows={3} value={value} placeholder={placeholder}
+          onChange={(e) => onChange(e.target.value)} onFocus={onFocus} onBlur={onBlur}
+          style={common} />
+      ) : (
+        <input type="text" value={value} placeholder={placeholder}
+          onChange={(e) => onChange(e.target.value)} onFocus={onFocus} onBlur={onBlur}
+          style={common} />
+      )}
+    </label>
+  );
+}
+
+function ghostBtn(c) {
+  return {
+    display: 'inline-flex', alignItems: 'center', gap: 6,
+    padding: '6px 10px', borderRadius: 8,
+    background: 'transparent', border: `1px solid ${c.border2}`,
+    color: c.ink, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 500,
+    transition: 'background .15s',
+  };
+}
+
+/* ----------------------------- Minimap ----------------------------- */
+const IChevron = (p) => <Icon {...p} d={<path d="m6 9 6 6 6-6" />} />;
+
+function Minimap({ nodes, wires, view, setView, rootRef, selectedId, inspectorId }) {
+  const c = useTheme();
+  const [collapsed, setCollapsed] = useState(false);
+  const MAP_W = 220, MAP_H = 140, HEADER_H = 26, PAD = 50;
+
+  if (!rootRef.current) return null;
+  const root = rootRef.current.getBoundingClientRect();
+
+  // collapsed pill
+  if (collapsed) {
+    return (
+      <button onClick={(e) => { e.stopPropagation(); setCollapsed(false); }}
+        onPointerDown={(e) => e.stopPropagation()}
+        style={{
+          position: 'absolute', bottom: 100, right: 16, zIndex: 35,
+          background: c.pill, backdropFilter: 'blur(6px)',
+          border: `1px solid ${c.border}`, borderRadius: 999,
+          padding: '6px 12px 6px 10px', cursor: 'pointer',
+          display: 'inline-flex', alignItems: 'center', gap: 8,
+          color: c.ink, fontFamily: "'JetBrains Mono', monospace",
+          fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase',
+          boxShadow: c.shadowToolbar,
+        }}>
+        <MiniMapGlyph c={c} />
+        <span>map</span>
+        <span style={{ color: c.muted2, fontFamily: 'inherit' }}>{nodes.length}</span>
+      </button>
+    );
+  }
+
+  // world bounds = nodes union viewport
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const n of nodes) {
+    const t = NODE_TYPES[n.type];
+    const h = nodeHeight(t);
+    minX = Math.min(minX, n.x);
+    minY = Math.min(minY, n.y);
+    maxX = Math.max(maxX, n.x + NODE_W);
+    maxY = Math.max(maxY, n.y + h);
+  }
+  if (!Number.isFinite(minX)) { minX = 0; minY = 0; maxX = 1; maxY = 1; }
+  const vxw = -view.x / view.zoom;
+  const vyw = -view.y / view.zoom;
+  const vww = root.width / view.zoom;
+  const vhw = root.height / view.zoom;
+  minX = Math.min(minX, vxw) - PAD;
+  minY = Math.min(minY, vyw) - PAD;
+  maxX = Math.max(maxX, vxw + vww) + PAD;
+  maxY = Math.max(maxY, vyw + vhw) + PAD;
+  const worldW = maxX - minX, worldH = maxY - minY;
+  const scale = Math.min(MAP_W / worldW, MAP_H / worldH);
+  const ox = (MAP_W - worldW * scale) / 2;
+  const oy = (MAP_H - worldH * scale) / 2;
+  const toMap = (wx, wy) => ({ x: (wx - minX) * scale + ox, y: (wy - minY) * scale + oy });
+  const mapToWorld = (mx, my) => ({ x: (mx - ox) / scale + minX, y: (my - oy) / scale + minY });
+
+  const onMapPointerDown = (e) => {
+    e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect();
+    const recenter = (ev) => {
+      const mx = ev.clientX - r.left;
+      const my = ev.clientY - r.top;
+      const w = mapToWorld(mx, my);
+      setView(v => ({ ...v, x: root.width / 2 - w.x * v.zoom, y: root.height / 2 - w.y * v.zoom }));
+    };
+    recenter(e);
+    const onMove = (ev) => recenter(ev);
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const vp = toMap(vxw, vyw);
+  const vpEnd = toMap(vxw + vww, vyw + vhw);
+  const vpW = vpEnd.x - vp.x, vpH = vpEnd.y - vp.y;
+
+  return (
+    <div onPointerDown={(e) => e.stopPropagation()}
+      style={{
+        position: 'absolute', bottom: 100, right: 16, zIndex: 35,
+        width: MAP_W,
+        background: c.pill, backdropFilter: 'blur(6px)',
+        border: `1px solid ${c.border}`, borderRadius: 12,
+        overflow: 'hidden', boxShadow: c.shadowToolbar,
+      }}>
+      {/* header */}
+      <div style={{
+        height: HEADER_H,
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        padding: '0 6px 0 10px',
+        borderBottom: `1px solid ${c.border}`,
+        background: c.card2,
+      }}>
+        <span style={{
+          fontFamily: "'JetBrains Mono', monospace", fontSize: 9,
+          color: c.muted2, letterSpacing: '.1em', textTransform: 'uppercase',
+        }}>map · {nodes.length}n {wires.length}w</span>
+        <button onClick={() => setCollapsed(true)} title="Hide"
+          style={{
+            background: 'transparent', border: 'none', cursor: 'pointer',
+            padding: 3, borderRadius: 5, color: c.muted2,
+            display: 'grid', placeItems: 'center',
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.background = c.chip; e.currentTarget.style.color = c.ink; }}
+          onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = c.muted2; }}
+        >
+          <IChevron size={12} />
+        </button>
+      </div>
+
+      {/* map */}
+      <div onPointerDown={onMapPointerDown}
+        style={{ width: MAP_W, height: MAP_H, position: 'relative', cursor: 'pointer' }}>
+        <svg width={MAP_W} height={MAP_H}>
+          {/* wires as thin lines (straight, for legibility at this scale) */}
+          <g opacity="0.35">
+            {wires.map(w => {
+              const from = nodes.find(n => n.id === w.from.node);
+              const to = nodes.find(n => n.id === w.to.node);
+              if (!from || !to) return null;
+              const a = portPos(from, 'out', w.from.port);
+              const b = portPos(to, 'in', w.to.port);
+              const m1 = toMap(a.x, a.y);
+              const m2 = toMap(b.x, b.y);
+              return <line key={w.id} x1={m1.x} y1={m1.y} x2={m2.x} y2={m2.y}
+                stroke={c.wire} strokeWidth="1" />;
+            })}
+          </g>
+          {/* node rects */}
+          {nodes.map(n => {
+            const t = NODE_TYPES[n.type];
+            const h = nodeHeight(t);
+            const a = toMap(n.x, n.y);
+            const w = Math.max(3, NODE_W * scale);
+            const hh = Math.max(3, h * scale);
+            const isSel = n.id === selectedId;
+            const isInsp = n.id === inspectorId;
+            return (
+              <rect key={n.id} x={a.x} y={a.y} width={w} height={hh} rx={1.5}
+                fill={isSel || isInsp ? c.accent : c.ink}
+                opacity={isSel || isInsp ? 1 : 0.75}
+                stroke={isInsp ? c.accent : 'none'} strokeWidth={isInsp ? 1.2 : 0} />
+            );
+          })}
+          {/* viewport rect with corner ticks */}
+          <g>
+            <rect x={vp.x} y={vp.y} width={vpW} height={vpH}
+              fill={c.accent} fillOpacity="0.10"
+              stroke={c.accent} strokeWidth="1.2" />
+            {/* corner ticks */}
+            {[
+              [vp.x, vp.y, 1, 1],
+              [vp.x + vpW, vp.y, -1, 1],
+              [vp.x, vp.y + vpH, 1, -1],
+              [vp.x + vpW, vp.y + vpH, -1, -1],
+            ].map(([x, y, dx, dy], i) => (
+              <g key={i} stroke={c.accent} strokeWidth="1.4" strokeLinecap="square">
+                <line x1={x} y1={y} x2={x + dx * 4} y2={y} />
+                <line x1={x} y1={y} x2={x} y2={y + dy * 4} />
+              </g>
+            ))}
+          </g>
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+function MiniMapGlyph({ c }) {
+  return (
+    <svg width="14" height="10" viewBox="0 0 14 10">
+      <rect x="0.5" y="0.5" width="13" height="9" rx="1.5" fill="none" stroke={c.muted} strokeWidth="1" />
+      <rect x="3" y="2" width="3" height="2" fill={c.ink} opacity="0.7" />
+      <rect x="8" y="5" width="3" height="2" fill={c.ink} opacity="0.7" />
+      <rect x="5.5" y="3.5" width="4" height="3" fill="none" stroke={c.accent} strokeWidth="1" />
+    </svg>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('canvas-root')).render(<App />);
+
+</script>
+</body>
+</html>
